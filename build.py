@@ -17,7 +17,7 @@ Format data.json:
     "date": "2026-12-16",
     "chains": ["konzum", "lidl", ...],
     "p": [
-      [ean, naziv, marka, kolicina, [[indeks_lanca, min, max, akcija(0/1), broj_trgovina], ...]],
+      [ean, naziv, marka, kolicina, [[indeks_lanca, min] ili [indeks_lanca, min, max, akcija(0/1)], ...]],
       ...
     ]
   }
@@ -42,7 +42,44 @@ REGION = "Splitsko-dalmatinska županija"
 # Lanci koji nisu dućani za svakodnevnu kupnju (benzinske, kiosci) - izostavljamo ih
 SKIP_CHAINS = {"ina", "petrol", "tifon", "shell", "tisak", "inovine"}
 
+# Mjesta u županiji - za trgovine bez poštanskog broja u arhivi
+COUNTY_PLACES = """split solin kaštela kaštel trogir omiš makarska sinj imotski vrgorac trilj vrlika
+hvar jelsa stari grad vrboska supetar bol postira pučišća selca sumartin milna sutivan nerežišća
+vis komiža podstrana dugi rat jesenice baška voda brela tučepi podgora drvenik gradac igrane živogošće
+seget okrug čiovo arbanija slatine marina vinišće prgomet lećevica klis dugopolje dicmo muć hrvace otok
+cista provo lovreć proložac podbablje runovići zmijavci zagvozd šestanovac zadvarje kučine mravince
+stobreč žrnovnica srinjine tugare blato na cetini hrvace dicmo sućuraj""".split()
+
 csv.field_size_limit(10_000_000)
+
+
+def in_county(row):
+    z = (row.get("zipcode") or "").strip()
+    if z:
+        return z.startswith(ZIP_PREFIX)
+    city = " " + " ".join((row.get("city") or row.get("address") or "").lower().replace(",", " ").split()) + " "
+    return any((" " + p + " ") in city for p in COUNTY_PLACES)
+
+
+UNITS = {"kg", "g", "l", "ml", "kom", "cl", "dl", "m"}
+
+
+def clean_qty(q, u):
+    q = (q or "").strip().replace(",", ".")
+    u = (u or "").strip().lower()
+    if not q or u not in UNITS:
+        return ""
+    try:
+        n = float(q)
+    except ValueError:
+        return ""
+    if n <= 0:
+        return ""
+    if u == "kg" and n < 1:
+        n, u = n * 1000, "g"
+    if u == "l" and n < 1:
+        n, u = n * 1000, "ml"
+    return (f"{n:g} {u}")
 
 
 def log(*a):
@@ -98,8 +135,10 @@ def process(zip_path, archive_date):
         if not (sp in names and pp in names and cp in names):
             continue
 
-        stores = {row["store_id"] for row in read_csv(zf, sp)
-                  if (row.get("zipcode") or "").strip().startswith(ZIP_PREFIX)}
+        all_stores = list(read_csv(zf, sp))
+        stores = {row["store_id"] for row in all_stores if in_county(row)}
+        no_zip = sum(1 for row in all_stores if not (row.get("zipcode") or "").strip())
+        log(f"{chain}: ukupno {len(all_stores)} trgovina, bez poštanskog broja {no_zip}, u županiji {len(stores)}")
         if not stores:
             continue
 
@@ -139,7 +178,7 @@ def process(zip_path, archive_date):
             ean = (row.get("barcode") or "").strip() or f"{chain}:{row['product_id']}"
             name = " ".join((row.get("name") or "").split())
             brand = " ".join((row.get("brand") or "").split())
-            qty = " ".join(((row.get("quantity") or "") + " " + (row.get("unit") or "")).split())
+            qty = clean_qty(row.get("quantity"), row.get("unit"))
             p = products.get(ean)
             if p is None:
                 p = products[ean] = {"name": name, "brand": brand, "qty": qty, "prices": {}}
@@ -151,13 +190,16 @@ def process(zip_path, archive_date):
                     p["brand"] = brand
                 if not p["qty"] and qty:
                     p["qty"] = qty
-            p["prices"][idx] = [round(a[0], 2), round(a[1], 2), a[2], a[3]]
+            mn, mx = round(a[0], 2), round(a[1], 2)
+            # kompaktno: [lanac, min] ili [lanac, min, max, akcija]
+            p["prices"][idx] = [mn] if (mx == mn and not a[2]) else [mn, mx, a[2]]
         log(f"{chain}: {len(stores)} trgovina, {len(agg)} proizvoda")
 
     rows = []
     for ean, p in products.items():
         prices = sorted(([i] + v for i, v in p["prices"].items()), key=lambda x: x[1])
-        rows.append([ean, p["name"], p["brand"], p["qty"], prices])
+        brand = p["brand"] if p["brand"] and p["brand"].lower() not in p["name"].lower() else ""
+        rows.append([ean, p["name"], brand, p["qty"], prices])
     # proizvodi koji se prodaju u više lanaca prvi (korisniji za usporedbu)
     rows.sort(key=lambda r: (-len(r[4]), r[1].lower()))
 
