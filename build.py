@@ -40,7 +40,7 @@ ZIP_PREFIX = "21"  # poštanski brojevi Splitsko-dalmatinske županije
 REGION = "Splitsko-dalmatinska županija"
 
 # Lanci koji nisu dućani za svakodnevnu kupnju (benzinske, kiosci) - izostavljamo ih
-SKIP_CHAINS = {"ina", "petrol", "tifon", "shell", "tisak", "inovine"}
+SKIP_CHAINS = {"ina", "petrol", "tifon", "shell", "tisak", "inovine", "petcentar", "pet_centar", "zoocity"}
 
 # Mjesta u županiji - za trgovine bez poštanskog broja u arhivi
 COUNTY_PLACES = """split solin kaštela kaštel trogir omiš makarska sinj imotski vrgorac trilj vrlika
