@@ -1,0 +1,40 @@
+name: Cijene – Splitsko-dalmatinska županija
+
+on:
+  schedule:
+    # vrijeme je UTC: 15:40 i 19:40 UTC = 16:40 i 20:40 po zimskom vremenu
+    - cron: "40 15 * * *"
+    - cron: "40 19 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cijene
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Preuzmi arhivu i izdvoji cijene za županiju
+        run: python build.py out
+
+      - name: Objavi podatke na granu "data"
+        run: |
+          cd out
+          git init -q
+          git config user.name "cijene-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b data
+          git add -A
+          git commit -q -m "Cijene $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data
