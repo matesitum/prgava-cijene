@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """
-Cijene za Splitsko-dalmatinsku županiju
-=======================================
+Cijene za grad Split
+====================
 
 Skida najnoviju dnevnu arhivu s https://api.cijene.dev (besplatno, bez registracije,
-samo za nekomercijalnu upotrebu), izdvaja trgovine s poštanskim brojem 21xxx
-(Splitsko-dalmatinska županija) i za svaki proizvod sprema najnižu i najvišu cijenu
-po trgovačkom lancu.
+samo za nekomercijalnu upotrebu), izdvaja trgovine u gradu Splitu (poštanski broj 21000) i za svaki proizvod sprema
+najnižu i najvišu cijenu po trgovačkom lancu te trgovinu (adresu) s najnižom cijenom.
 
 Rezultat:
   OUT/meta.json  - datum arhive, vrijeme obrade, popis lanaca i broj trgovina
@@ -16,8 +15,9 @@ Format data.json:
   {
     "date": "2026-12-16",
     "chains": ["konzum", "lidl", ...],
+    "stores": [[indeks_lanca, "adresa"], ...],
     "p": [
-      [ean, naziv, marka, kolicina, [[indeks_lanca, min] ili [indeks_lanca, min, max, akcija(0/1)], ...]],
+      [ean, naziv, marka, kolicina, [[indeks_lanca, min, indeks_trgovine] ili [indeks_lanca, min, indeks_trgovine, max, akcija(0/1)], ...]],
       ...
     ]
   }
@@ -36,29 +36,32 @@ import urllib.request
 import zipfile
 
 LIST_URL = "https://api.cijene.dev/v0/list"
-ZIP_PREFIX = "21"  # poštanski brojevi Splitsko-dalmatinske županije
-REGION = "Splitsko-dalmatinska županija"
+SPLIT_ZIP = "21000"  # grad Split
+REGION = "Split"
 
 # Lanci koji nisu dućani za svakodnevnu kupnju (benzinske, kiosci) - izostavljamo ih
 SKIP_CHAINS = {"ina", "petrol", "tifon", "shell", "tisak", "inovine", "petcentar", "pet_centar", "zoocity"}
 
-# Mjesta u županiji - za trgovine bez poštanskog broja u arhivi
-COUNTY_PLACES = """split solin kaštela kaštel trogir omiš makarska sinj imotski vrgorac trilj vrlika
-hvar jelsa stari grad vrboska supetar bol postira pučišća selca sumartin milna sutivan nerežišća
-vis komiža podstrana dugi rat jesenice baška voda brela tučepi podgora drvenik gradac igrane živogošće
-seget okrug čiovo arbanija slatine marina vinišće prgomet lećevica klis dugopolje dicmo muć hrvace otok
-cista provo lovreć proložac podbablje runovići zmijavci zagvozd šestanovac zadvarje kučine mravince
-stobreč žrnovnica srinjine tugare blato na cetini hrvace dicmo sućuraj""".split()
-
 csv.field_size_limit(10_000_000)
 
 
-def in_county(row):
-    z = (row.get("zipcode") or "").strip()
+def in_region(row):
+    z = (row.get("zipcode") or "").strip().replace(" ", "")
     if z:
-        return z.startswith(ZIP_PREFIX)
-    city = " " + " ".join((row.get("city") or row.get("address") or "").lower().replace(",", " ").split()) + " "
-    return any((" " + p + " ") in city for p in COUNTY_PLACES)
+        return z == SPLIT_ZIP
+    city = " ".join((row.get("city") or "").lower().replace(",", " ").split())
+    if city:
+        return city == "split"
+    addr = " " + " ".join((row.get("address") or "").lower().replace(",", " ").split()) + " "
+    return " split " in addr
+
+
+def store_label(row):
+    addr = " ".join((row.get("address") or "").split())
+    city = " ".join((row.get("city") or "").split())
+    if addr and city and city.lower() not in addr.lower():
+        return f"{addr}, {city}"
+    return addr or city or row.get("store_id", "")
 
 
 UNITS = {"kg", "g", "l", "ml", "kom", "cl", "dl", "m"}
@@ -126,6 +129,7 @@ def process(zip_path, archive_date):
 
     chain_list = []          # kodovi lanaca s barem jednom trgovinom u županiji
     store_counts = {}
+    store_list = []          # [indeks_lanca, adresa]
     products = {}            # ean -> {"name", "brand", "qty", "prices": {chain_idx: [min, max, special, n]}}
 
     for chain in chains:
@@ -136,11 +140,17 @@ def process(zip_path, archive_date):
             continue
 
         all_stores = list(read_csv(zf, sp))
-        stores = {row["store_id"] for row in all_stores if in_county(row)}
+        region_rows = [row for row in all_stores if in_region(row)]
+        stores = {row["store_id"] for row in region_rows}
         no_zip = sum(1 for row in all_stores if not (row.get("zipcode") or "").strip())
-        log(f"{chain}: ukupno {len(all_stores)} trgovina, bez poštanskog broja {no_zip}, u županiji {len(stores)}")
+        log(f"{chain}: ukupno {len(all_stores)} trgovina, bez poštanskog broja {no_zip}, u Splitu {len(stores)}")
         if not stores:
             continue
+        chain_idx_next = len(chain_list)
+        store_idx = {}
+        for row in region_rows:
+            store_idx[row["store_id"]] = len(store_list)
+            store_list.append([chain_idx_next, store_label(row)])
 
         # najniža / najviša cijena po proizvodu u trgovinama županije
         agg = {}
@@ -157,14 +167,15 @@ def process(zip_path, archive_date):
             is_special = 1 if (eff == special and special is not None) else 0
             a = agg.get(row["product_id"])
             if a is None:
-                agg[row["product_id"]] = [eff, eff, is_special, 1]
+                agg[row["product_id"]] = [eff, eff, is_special, 1, store_idx[row["store_id"]]]
             else:
                 if eff < a[0]:
-                    a[0], a[2] = eff, is_special
+                    a[0], a[2], a[4] = eff, is_special, store_idx[row["store_id"]]
                 if eff > a[1]:
                     a[1] = eff
                 a[3] += 1
         if not agg:
+            del store_list[len(store_list) - len(region_rows):]
             continue
 
         idx = len(chain_list)
@@ -191,8 +202,8 @@ def process(zip_path, archive_date):
                 if not p["qty"] and qty:
                     p["qty"] = qty
             mn, mx = round(a[0], 2), round(a[1], 2)
-            # kompaktno: [lanac, min] ili [lanac, min, max, akcija]
-            p["prices"][idx] = [mn] if (mx == mn and not a[2]) else [mn, mx, a[2]]
+            # kompaktno: [lanac, min, trgovina] ili [lanac, min, trgovina, max, akcija]
+            p["prices"][idx] = [mn, a[4]] if (mx == mn and not a[2]) else [mn, a[4], mx, a[2]]
         log(f"{chain}: {len(stores)} trgovina, {len(agg)} proizvoda")
 
     rows = []
@@ -203,7 +214,7 @@ def process(zip_path, archive_date):
     # proizvodi koji se prodaju u više lanaca prvi (korisniji za usporedbu)
     rows.sort(key=lambda r: (-len(r[4]), r[1].lower()))
 
-    data = {"date": archive_date, "region": REGION, "chains": chain_list, "p": rows}
+    data = {"date": archive_date, "region": REGION, "chains": chain_list, "stores": store_list, "p": rows}
     meta = {
         "date": archive_date,
         "built": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
