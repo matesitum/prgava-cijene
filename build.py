@@ -17,10 +17,16 @@ Format data.json:
     "chains": ["konzum", "lidl", ...],
     "stores": [[indeks_lanca, "adresa"], ...],
     "p": [
-      [ean, naziv, marka, kolicina, [[indeks_lanca, min, indeks_trgovine] ili [indeks_lanca, min, indeks_trgovine, max, akcija(0/1)], ...]],
+      [ean, naziv, marka, kolicina, [[indeks_lanca, min, trgovine] ili [indeks_lanca, min, trgovine, max, akcija(0/1)], ...]],
       ...
     ]
   }
+
+  "trgovine" = gdje je ta najniža cijena:
+    broj      -> samo u jednoj trgovini (indeks u "stores")
+    "*"       -> u svim trgovinama tog lanca u Splitu
+    "hex"     -> u više trgovina: bitovi redom po trgovinama tog lanca u "stores"
+                 (bit 0 = prva trgovina lanca na popisu, bit 1 = druga, ...)
 
 Pokretanje:  python build.py OUT_FOLDER  [--zip lokalna_arhiva.zip]
 Podaci: Cijene API (https://cijene.dev), dnevne arhive.
@@ -147,10 +153,12 @@ def process(zip_path, archive_date):
         if not stores:
             continue
         chain_idx_next = len(chain_list)
-        store_idx = {}
+        first_store = len(store_list)
+        local_idx = {}       # store_id -> redni broj trgovine unutar lanca
         for row in region_rows:
-            store_idx[row["store_id"]] = len(store_list)
+            local_idx[row["store_id"]] = len(store_list) - first_store
             store_list.append([chain_idx_next, store_label(row)])
+        n_chain_stores = len(region_rows)
 
         # najniža / najviša cijena po proizvodu u trgovinama županije
         agg = {}
@@ -164,13 +172,19 @@ def process(zip_path, archive_date):
             eff = special if special is not None and (regular is None or special < regular) else regular
             if eff is None:
                 continue
-            is_special = 1 if (eff == special and special is not None) else 0
+            eff = round(eff, 2)
+            is_special = 1 if (special is not None and eff == round(special, 2)) else 0
+            bit = 1 << local_idx[row["store_id"]]
             a = agg.get(row["product_id"])
             if a is None:
-                agg[row["product_id"]] = [eff, eff, is_special, 1, store_idx[row["store_id"]]]
+                # [min, max, akcija, broj trgovina, bitovi trgovina s najnižom cijenom]
+                agg[row["product_id"]] = [eff, eff, is_special, 1, bit]
             else:
                 if eff < a[0]:
-                    a[0], a[2], a[4] = eff, is_special, store_idx[row["store_id"]]
+                    a[0], a[2], a[4] = eff, is_special, bit
+                elif eff == a[0]:
+                    a[2] |= is_special
+                    a[4] |= bit
                 if eff > a[1]:
                     a[1] = eff
                 a[3] += 1
@@ -178,6 +192,7 @@ def process(zip_path, archive_date):
             del store_list[len(store_list) - len(region_rows):]
             continue
 
+        all_bits = (1 << n_chain_stores) - 1
         idx = len(chain_list)
         chain_list.append(chain)
         store_counts[chain] = len(stores)
@@ -201,9 +216,16 @@ def process(zip_path, archive_date):
                     p["brand"] = brand
                 if not p["qty"] and qty:
                     p["qty"] = qty
-            mn, mx = round(a[0], 2), round(a[1], 2)
-            # kompaktno: [lanac, min, trgovina] ili [lanac, min, trgovina, max, akcija]
-            p["prices"][idx] = [mn, a[4]] if (mx == mn and not a[2]) else [mn, a[4], mx, a[2]]
+            mn, mx = a[0], a[1]
+            bits = a[4]
+            if bits == all_bits:
+                where = "*"                                   # u svim trgovinama lanca u Splitu
+            elif bits & (bits - 1) == 0:
+                where = first_store + bits.bit_length() - 1   # jedna trgovina
+            else:
+                where = format(bits, "x")                     # više trgovina
+            # kompaktno: [lanac, min, trgovine] ili [lanac, min, trgovine, max, akcija]
+            p["prices"][idx] = [mn, where] if (mx == mn and not a[2]) else [mn, where, mx, a[2]]
         log(f"{chain}: {len(stores)} trgovina, {len(agg)} proizvoda")
 
     rows = []
