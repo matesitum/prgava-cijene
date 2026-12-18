@@ -1,0 +1,33 @@
+{
+ "date": "2026-12-18",
+ "built": "2026-12-18T23:04:37+0000",
+ "region": "Split",
+ "chains": [
+  "eurospin",
+  "kaufland",
+  "konzum",
+  "lidl",
+  "pivac",
+  "plodine",
+  "ribola",
+  "roto",
+  "spar",
+  "studenac",
+  "tommy"
+ ],
+ "stores": {
+  "eurospin": 1,
+  "kaufland": 2,
+  "konzum": 21,
+  "lidl": 5,
+  "pivac": 4,
+  "plodine": 2,
+  "ribola": 22,
+  "roto": 1,
+  "spar": 7,
+  "studenac": 35,
+  "tommy": 39
+ },
+ "products": 139499,
+ "source": "Cijene API (https://cijene.dev), dnevne arhive, nekomercijalna upotreba"
+}
