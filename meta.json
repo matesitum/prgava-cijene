@@ -1,0 +1,29 @@
+{
+ "date": "2026-12-25",
+ "built": "2026-12-25T23:34:45+0000",
+ "region": "Split",
+ "chains": [
+  "bipa",
+  "eurospin",
+  "konzum",
+  "pivac",
+  "plodine",
+  "ribola",
+  "spar",
+  "studenac",
+  "tommy"
+ ],
+ "stores": {
+  "bipa": 9,
+  "eurospin": 1,
+  "konzum": 21,
+  "pivac": 4,
+  "plodine": 2,
+  "ribola": 22,
+  "spar": 7,
+  "studenac": 35,
+  "tommy": 37
+ },
+ "products": 131887,
+ "source": "Cijene API (https://cijene.dev), dnevne arhive, nekomercijalna upotreba"
+}
