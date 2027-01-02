@@ -1,0 +1,29 @@
+{
+ "date": "2027-01-02",
+ "built": "2027-01-02T20:18:53+0000",
+ "region": "Split",
+ "chains": [
+  "bipa",
+  "eurospin",
+  "kaufland",
+  "konzum",
+  "lidl",
+  "pivac",
+  "spar",
+  "studenac",
+  "tommy"
+ ],
+ "stores": {
+  "bipa": 9,
+  "eurospin": 1,
+  "kaufland": 2,
+  "konzum": 21,
+  "lidl": 5,
+  "pivac": 3,
+  "spar": 7,
+  "studenac": 35,
+  "tommy": 37
+ },
+ "products": 126838,
+ "source": "Cijene API (https://cijene.dev), dnevne arhive, nekomercijalna upotreba"
+}
